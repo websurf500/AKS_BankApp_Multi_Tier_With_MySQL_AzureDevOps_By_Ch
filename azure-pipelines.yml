@@ -134,4 +134,18 @@ stages:
               repository: 'dev'
               command: 'push'
               tags: 'latest'
-                                    
+
+  - stage: Deploy_To_AKS
+    displayName: 'Deploy_To_AKS'
+    jobs:
+      - job: Deploy_To_AKS
+        displayName: 'Deploy_To_AKS'
+        steps:
+          - task: KubernetesManifest@1
+            inputs:
+              action: 'deploy'
+              connectionType: 'kubernetesServiceConnection'
+              kubernetesServiceConnection: 'K8s_AKS_SVC'
+              namespace: 'default'
+              manifests: 'ds.yml'
+                                              
