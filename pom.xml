@@ -110,17 +110,16 @@
 	</build>
 
 		 <distributionManagement>
-        <repository>
-  <id>bankapp_feed_artifact_repository</id>
-  <url>https://pkgs.dev.azure.com/devops6443/myproject/_packaging/bankapp_feed_artifact_repository/maven/v1</url>
-  <releases>
-    <enabled>true</enabled>
-  </releases>
-  <snapshots>
-    <enabled>true</enabled>
-  </snapshots>
-</repository>
-
+			 <repository>
+  				<id>bankapp_feed_artifact_repository</id>
+ 				 <url>https://pkgs.dev.azure.com/devops6443/myproject/_packaging/bankapp_feed_artifact_repository/maven/v1</url>
+ 				 <releases>
+  					<enabled>true</enabled>
+  					</releases>
+  			<snapshots>
+  			  <enabled>true</enabled>
+ 			 </snapshots>
+			</repository>
 		 </distributionManagement>
 
 </project>
