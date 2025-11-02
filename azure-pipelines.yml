@@ -94,3 +94,31 @@ stages:
               mavenAuthenticateFeed: false
               effectivePomSkip: false
               sonarQubeRunAnalysis: false
+
+  - stage: Docker_Build
+    displayName: 'Docker_Buildt'
+    jobs:
+      - job: Docker_Build
+        displayName: 'Docker_Build'
+        steps:
+          - task: CmdLine@2
+            inputs:
+              script: 'mvn package'
+          - task: Docker@2
+            inputs:
+              containerRegistry: 'ACR_Docker_SVC'
+              repository: 'dev'
+              command: 'build'
+              Dockerfile: '**/Dockerfile'
+              tags: 'latest'
+
+  - stage: trivy_image_scan
+    displayName: 'Trivy_Image_Scan'
+    jobs:
+      - job: trivy_image_scan
+        displayName: 'Trivy_Image_Scans'
+        steps:
+        - task: CmdLine@2
+          inputs:
+            script: 'trivy image --severity HIGH,CRITICAL --format json --output imagevulnerabilities.json myacr500.azurecr.io/dev:latest'
+                          
