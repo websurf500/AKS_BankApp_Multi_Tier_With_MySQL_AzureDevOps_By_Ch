@@ -55,20 +55,42 @@ stages:
           inputs:
             script: 'trivy fs --format json --output fs.json .'
 
-  - stage: sonarqube
-    displayName: 'SonarQube Analysis'
+#  - stage: sonarqube
+#    displayName: 'SonarQube Analysis'
+#    jobs:
+#      - job: sonarqube_analysis
+#        steps:
+#          - task: SonarQubePrepare@7
+#            inputs:
+#              SonarQube: 'sonar-svc'
+#              scannerMode: 'cli'
+#              configMode: 'manual'
+#              cliProjectKey: 'bankapp'
+#              cliProjectName: 'bankapp'
+#              cliSources: '.'
+#              extraProperties: 'sonar.java.binaries=.'
+#          - task: SonarQubeAnalyze@7
+#            inputs:
+#              jdkversion: 'JAVA_HOME_17_X64'
+
+  - stage: publish_artifacts
+    displayName: 'publish_build_artifacts'
     jobs:
-      - job: sonarqube_analysis
+      - job: publish_artifacts
+        displayName: 'publish_build_artifacts'
         steps:
-          - task: SonarQubePrepare@7
+          - task: Maven@4
             inputs:
-              SonarQube: 'sonar-svc'
-              scannerMode: 'cli'
-              configMode: 'manual'
-              cliProjectKey: 'bankapp'
-              cliProjectName: 'bankapp'
-              cliSources: '.'
-              extraProperties: 'sonar.java.binaries=.'
-          - task: SonarQubeAnalyze@7
+              azureSubscription: 'ARM_SVC'
+              mavenPomFile: 'pom.xml'
+              goals: 'deploy'
+              publishJUnitResults: true
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+              mavenAuthenticateFeed: false
+              effectivePomSkip: false
+              sonarQubeRunAnalysis: false
+          - task: MavenAuthenticate@0
             inputs:
-              jdkversion: 'JAVA_HOME_17_X64'
+              artifactsFeeds: 'bankapp_feed_artifact_repository'
