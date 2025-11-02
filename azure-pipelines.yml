@@ -44,6 +44,16 @@ stages:
               mavenAuthenticateFeed: false
               effectivePomSkip: false
               sonarQubeRunAnalysis: false 
+              
+  - stage: trivy_fs_scan
+    displayName: 'Trivy_FS_Scan'
+    jobs:
+      - job: trivy_fs_scan
+        displayName: 'Trivy_FS_Scans'
+        steps:
+        - task: CmdLine@2
+          inputs:
+            script: 'trivy fs --format json --output fs.json .'
 
   - stage: sonarqube
     displayName: 'SonarQube Analysis'
