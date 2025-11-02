@@ -1,0 +1,46 @@
+trigger:
+- none
+
+pool:
+ name: Pool-1
+ demands:
+   - agent.name -equals Agent-1
+
+stages:
+  - stage: compile
+    displayName: 'Maven-Compile'
+    jobs:
+      - job: maven-complie
+        steps:
+          - task: Maven@4
+            inputs:
+              azureSubscription: 'ARM_SVC'
+              mavenPomFile: 'pom.xml'
+              goals: 'compile'
+              publishJUnitResults: true
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+              mavenAuthenticateFeed: false
+              effectivePomSkip: false
+              sonarQubeRunAnalysis: false
+
+  
+  - stage: test
+    displayName: 'maven-test'
+    jobs:
+      - job: test
+        displayName: 'unit tests'
+        steps:
+          - task: Maven@4
+            inputs:
+              azureSubscription: 'ARM_SVC'
+              mavenPomFile: 'pom.xml'
+              goals: 'test'
+              publishJUnitResults: true
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+              mavenAuthenticateFeed: false
+              effectivePomSkip: false
+              sonarQubeRunAnalysis: false 
