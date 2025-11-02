@@ -1,5 +1,5 @@
 trigger:
-- none
+- main
 
 pool:
  name: Pool-1
@@ -8,9 +8,9 @@ pool:
 
 stages:
   - stage: compile
-    displayName: 'Maven-Compile'
+    displayName: 'maven compile'
     jobs:
-      - job: maven-complie
+      - job: complie
         steps:
           - task: Maven@4
             inputs:
@@ -27,7 +27,7 @@ stages:
 
   
   - stage: test
-    displayName: 'maven-test'
+    displayName: 'maven test'
     jobs:
       - job: test
         displayName: 'unit tests'
