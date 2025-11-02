@@ -79,6 +79,9 @@ stages:
       - job: publish_artifacts
         displayName: 'publish_build_artifacts'
         steps:
+          - task: MavenAuthenticate@0
+            inputs:
+              artifactsFeeds: 'bankapp_feed_artifact_repository'
           - task: Maven@4
             inputs:
               azureSubscription: 'ARM_SVC'
@@ -91,6 +94,3 @@ stages:
               mavenAuthenticateFeed: false
               effectivePomSkip: false
               sonarQubeRunAnalysis: false
-          - task: MavenAuthenticate@0
-            inputs:
-              artifactsFeeds: 'bankapp_feed_artifact_repository'
