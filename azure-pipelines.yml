@@ -121,4 +121,17 @@ stages:
         - task: CmdLine@2
           inputs:
             script: 'trivy image --severity HIGH,CRITICAL --format json --output imagevulnerabilities.json myacr500.azurecr.io/dev:latest'
-                          
+
+  - stage: Docker_Publish
+    displayName: 'Docker_Publish'
+    jobs:
+      - job: Docker_Publish
+        displayName: 'Docker_Publish'
+        steps:
+          - task: Docker@2
+            inputs:
+              containerRegistry: 'ACR_Docker_SVC'
+              repository: 'dev'
+              command: 'push'
+              tags: 'latest'
+                                    
