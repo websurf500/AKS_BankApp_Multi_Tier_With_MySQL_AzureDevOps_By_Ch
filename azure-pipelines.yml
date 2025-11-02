@@ -10,7 +10,7 @@ stages:
   - stage: compile
     displayName: 'maven compile'
     jobs:
-      - job: complie
+      - job: compile
         steps:
           - task: Maven@4
             inputs:
