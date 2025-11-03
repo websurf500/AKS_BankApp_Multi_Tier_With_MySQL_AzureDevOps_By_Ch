@@ -1,4 +1,4 @@
-FROM openjdk:17-alpine
+FROM adoptopenjdk:17-jdk-hotspot-buster
 
 EXPOSE 8080
 ENV APP_HOME /usr/src/app
