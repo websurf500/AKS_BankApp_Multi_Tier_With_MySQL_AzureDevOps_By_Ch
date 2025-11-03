@@ -148,5 +148,4 @@ stages:
               kubernetesServiceConnection: 'K8s_AKS_SVC'
               namespace: 'default'
               manifests: 'ds.yml'
-              imagePullSecrets: 'oBWmCBifrN158jJLtdPx9ggrLkQMqX/7KgmXKDHYmX+ACRCVFhr3'
                                               
