@@ -1,14 +1,16 @@
-FROM eclipse-temurin:17-jre-alpine
-WORKDIR /usr/src/app
+# Use an official OpenJDK base image (multi-arch official image)
+FROM openjdk:17-jdk-slim
 
-# copy your jar (built by CI into target/)
+# Set a working directory
+ENV APP_HOME=/usr/src/app
+WORKDIR $APP_HOME
+
+# Expose application port
+EXPOSE 8080
+
+# Copy the fat JAR produced by Maven into the image
+# (ensure you run `mvn package` before building the image)
 COPY target/*.jar ./app.jar
 
-# add safe entrypoint
-COPY __cacert_entrypoint.sh /__cacert_entrypoint.sh
-RUN chmod +x /__cacert_entrypoint.sh
-
-EXPOSE 8080
-ENTRYPOINT ["/__cacert_entrypoint.sh"]
-CMD ["java", "-jar", "app.jar"]
-
+# Use a simple entrypoint so signals are forwarded correctly
+ENTRYPOINT ["java","-jar","/usr/src/app/app.jar"]
