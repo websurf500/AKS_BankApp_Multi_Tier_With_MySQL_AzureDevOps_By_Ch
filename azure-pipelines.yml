@@ -95,22 +95,94 @@ stages:
               effectivePomSkip: false
               sonarQubeRunAnalysis: false
 
+#  - stage: Docker_Build
+#    displayName: 'Docker_Buildt'
+#    jobs:
+#      - job: Docker_Build
+#        displayName: 'Docker_Build'
+#        steps:
+#          - task: CmdLine@2
+#            inputs:
+#              script: 'mvn package'
+#          - task: Docker@2
+#            inputs:
+#              containerRegistry: 'ACR_Docker_SVC'
+#              repository: 'dev'
+#              command: 'build'
+#              Dockerfile: '**/Dockerfile'
+#              tags: 'latest'
   - stage: Docker_Build
-    displayName: 'Docker_Buildt'
+    displayName: 'Docker Build (multi/arm)'
     jobs:
-      - job: Docker_Build
-        displayName: 'Docker_Build'
-        steps:
-          - task: CmdLine@2
-            inputs:
-              script: 'mvn package'
-          - task: Docker@2
-            inputs:
-              containerRegistry: 'ACR_Docker_SVC'
-              repository: 'dev'
-              command: 'build'
-              Dockerfile: '**/Dockerfile'
-              tags: 'latest'
+    - job: Docker_Build
+      displayName: 'Build and push ARM image to ACR'
+      pool:
+        name: 'Pool-1'   # your self-hosted agent pool
+      steps:
+        - task: Bash@3
+          displayName: 'Maven package'
+          inputs:
+            targetType: 'inline'
+            script: |
+              mvn -B package -DskipTests
+
+        # Login to Azure & ACR (uses an Azure Resource Manager service connection)
+        - task: AzureCLI@2
+          displayName: 'Azure CLI: login & set ACR variables'
+          inputs:
+            azureSubscription: 'ARM_SVC'   # replace with your service connection name
+            scriptType: 'bash'
+            scriptLocation: 'inlineScript'
+            inlineScript: |
+              ACR_NAME=myacr500   # replace with your ACR name (no .azurecr.io)
+              export ACR_NAME
+              export ACR_LOGIN_SERVER="${ACR_NAME}.azurecr.io"
+              echo "##vso[task.setvariable variable=ACR_NAME]$ACR_NAME"
+              echo "##vso[task.setvariable variable=ACR_LOGIN_SERVER]$ACR_LOGIN_SERVER"
+              # Login to ACR
+              az acr login --name $ACR_NAME
+
+        # Register QEMU / enable binfmt (requires privileged container run)
+        - task: Bash@3
+          displayName: 'Register QEMU for emulation (binfmt)'
+          inputs:
+            targetType: 'inline'
+            script: |
+              # this registers qemu handlers to allow building non-native platforms
+              docker run --rm --privileged tonistiigi/binfmt:latest --install all
+              # alternative (if you prefer):
+              # docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
+
+        # Create and bootstrap buildx builder
+        - task: Bash@3
+          displayName: 'Create and bootstrap builder'
+          inputs:
+            targetType: 'inline'
+            script: |
+              # create builder if not exists and use it
+              BUILDER_NAME=mybuilder
+              docker buildx inspect $BUILDER_NAME >/dev/null 2>&1 || docker buildx create --name $BUILDER_NAME --use
+              docker buildx use $BUILDER_NAME
+              docker buildx inspect --bootstrap
+
+        # Build and push ARM64 (single-arch) image
+        - task: Bash@3
+          displayName: 'Buildx build and push ARM64 image to ACR'
+          inputs:
+            targetType: 'inline'
+            script: |
+              TAG=latest
+              IMAGE="${ACR_LOGIN_SERVER}/dev:${TAG}"
+              echo "Building and pushing $IMAGE for linux/arm64"
+              # Build & push directly using buildx (this uses QEMU emulation)
+              docker buildx build --platform linux/arm64 \
+                -f Dockerfile \
+                -t "$IMAGE" \
+                --push .
+
+              # OPTIONAL: to build multi-arch (amd64 + arm64) and push manifest:
+              # docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile -t "$IMAGE" --push .
+
 
   - stage: trivy_image_scan
     displayName: 'Trivy_Image_Scan'
