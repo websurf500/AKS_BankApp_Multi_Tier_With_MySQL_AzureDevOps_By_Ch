@@ -1,5 +1,5 @@
 # Use an official OpenJDK base image (multi-arch official image)
-FROM openjdk:17-jdk-slim
+FROM eclipse-temurin:17-jdk-jammy
 
 # Set a working directory
 ENV APP_HOME=/usr/src/app
