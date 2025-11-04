@@ -194,30 +194,30 @@ stages:
           inputs:
             script: 'trivy image --severity HIGH,CRITICAL --format json --output imagevulnerabilities.json myacr500.azurecr.io/dev:latest'
 
-  - stage: Docker_Publish
-    displayName: 'Docker_Publish'
-    jobs:
-      - job: Docker_Publish
-        displayName: 'Docker_Publish'
-        steps:
-          - task: Docker@2
-            inputs:
-              containerRegistry: 'ACR_Docker_SVC'
-              repository: 'dev'
-              command: 'push'
-              tags: 'latest'
+#  - stage: Docker_Publish
+#    displayName: 'Docker_Publish'
+#    jobs:
+#      - job: Docker_Publish
+#        displayName: 'Docker_Publish'
+#        steps:
+#          - task: Docker@2
+#            inputs:
+#              containerRegistry: 'ACR_Docker_SVC'
+#              repository: 'dev'
+#              command: 'push'
+#              tags: 'latest'
 
-  - stage: Deploy_To_AKS
-    displayName: 'Deploy_To_AKS'
-    jobs:
-      - job: Deploy_To_AKS
-        displayName: 'Deploy_To_AKS'
-        steps:
-          - task: KubernetesManifest@1
-            inputs:
-              action: 'deploy'
-              connectionType: 'kubernetesServiceConnection'
-              kubernetesServiceConnection: 'K8s_AKS_SVC'
-              namespace: 'default'
-              manifests: 'ds.yml'
+#  - stage: Deploy_To_AKS
+#    displayName: 'Deploy_To_AKS'
+#    jobs:
+#      - job: Deploy_To_AKS
+#        displayName: 'Deploy_To_AKS'
+#        steps:
+#          - task: KubernetesManifest@1
+#            inputs:
+#              action: 'deploy'
+#              connectionType: 'kubernetesServiceConnection'
+#              kubernetesServiceConnection: 'K8s_AKS_SVC'
+#              namespace: 'default'
+#              manifests: 'ds.yml'
                                               
