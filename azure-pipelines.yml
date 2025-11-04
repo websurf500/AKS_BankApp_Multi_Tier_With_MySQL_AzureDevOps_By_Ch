@@ -1,11 +1,17 @@
+# ========================================================================
+# Azure DevOps CI/CD Pipeline for Java + Docker + ACR + Trivy + AKS Deploy
+# ========================================================================
 trigger:
-- main
+- main    # Run pipeline automatically when changes are pushed to 'main' branch
 
 pool:
- name: Pool-1
- demands:
-   - agent.name -equals Agent-1
+  name: Pool-1              # Use your self-hosted agent pool
+  demands:
+    - agent.name -equals Agent-1   # Ensure pipeline runs on a specific agent (Agent-1)
 
+# ===================================================
+# Stage 1: Maven Compile
+# ===================================================
 stages:
   - stage: compile
     displayName: 'Maven Compile'
@@ -22,15 +28,16 @@ stages:
               javaHomeOption: 'JDKVersion'
               mavenVersionOption: 'Default'
               mavenAuthenticateFeed: false
-              effectivePomSkip: false
-              sonarQubeRunAnalysis: false
 
-  
+# ===================================================
+# Stage 2: Unit Tests
+# ===================================================
   - stage: test
     displayName: 'Maven Test'
+    dependsOn: compile          # Run this stage after compile stage
     jobs:
       - job: test
-        displayName: 'unit tests'
+        displayName: 'Run Unit Tests'
         steps:
           - task: Maven@4
             inputs:
@@ -41,171 +48,165 @@ stages:
               testResultsFiles: '**/surefire-reports/TEST-*.xml'
               javaHomeOption: 'JDKVersion'
               mavenVersionOption: 'Default'
-              mavenAuthenticateFeed: false
-              effectivePomSkip: false
-              sonarQubeRunAnalysis: false 
-              
+
+# ===================================================
+# Stage 3: Trivy File System (Source Code) Scan
+# ===================================================
   - stage: trivy_fs_scan
     displayName: 'Trivy_FS_Scan'
+    dependsOn: test              # Run after test stage
     jobs:
       - job: trivy_fs_scan
-        displayName: 'Trivy_FS_Scans'
+        displayName: 'Trivy File System Scan'
         steps:
-        - task: CmdLine@2
-          inputs:
-            script: 'trivy fs --format json --output fs.json .'
-
-#  - stage: sonarqube
-#    displayName: 'SonarQube Analysis'
-#    jobs:
-#      - job: sonarqube_analysis
-#        steps:
-#          - task: SonarQubePrepare@7
-#            inputs:
-#              SonarQube: 'sonar-svc'
-#              scannerMode: 'cli'
-#              configMode: 'manual'
-#              cliProjectKey: 'bankapp'
-#              cliProjectName: 'bankapp'
-#              cliSources: '.'
-#              extraProperties: 'sonar.java.binaries=.'
-#          - task: SonarQubeAnalyze@7
-#            inputs:
-#              jdkversion: 'JAVA_HOME_17_X64'
-
-  - stage: publish_artifacts
-    displayName: 'publish_build_artifacts'
-    jobs:
-      - job: publish_artifacts
-        displayName: 'publish_build_artifacts'
-        steps:
-          - task: MavenAuthenticate@0
+          - task: CmdLine@2
             inputs:
-              artifactsFeeds: 'bankapp_feed_artifact_repository'
-          - task: Maven@4
+              script: 'trivy fs --format json --output fs_scan_report.json .'
+              # Scans the repository source code files for vulnerabilities
+
+# ===================================================
+# Stage 4: Docker Build using Buildx (Local load)
+# ===================================================
+  - stage: docker_build
+    displayName: 'Docker Build (buildx)'
+    dependsOn: trivy_fs_scan      # Run after filesystem scan
+    jobs:
+      - job: docker_build
+        displayName: 'Build Docker Image (ARM64)'
+        pool:
+          name: 'Pool-1'
+        steps:
+          - task: Bash@3
+            displayName: 'Maven Package'
+            inputs:
+              targetType: 'inline'
+              script: |
+                mvn -B package -DskipTests    # Build app jar file and skip tests for faster build
+
+          - task: Bash@3
+            displayName: 'Register QEMU for ARM emulation'
+            inputs:
+              targetType: 'inline'
+              script: |
+                docker run --rm --privileged tonistiigi/binfmt:latest --install all
+                # Enables cross-platform builds like ARM64 on x86 machine
+
+          - task: Bash@3
+            displayName: 'Create and Bootstrap Docker Buildx Builder'
+            inputs:
+              targetType: 'inline'
+              script: |
+                BUILDER_NAME=mybuilder
+                docker buildx inspect $BUILDER_NAME >/dev/null 2>&1 || docker buildx create --name $BUILDER_NAME --use
+                docker buildx use $BUILDER_NAME
+                docker buildx inspect --bootstrap
+                # Initializes a docker buildx builder (multi-arch capable)
+
+          - task: Bash@3
+            displayName: 'Build Docker image (load locally, not push)'
+            inputs:
+              targetType: 'inline'
+              script: |
+                ACR_NAME=myacr500               # Replace with your ACR name (without .azurecr.io)
+                IMAGE_REPO=dev                  # Repository name inside ACR
+                TAG=latest                      # Image tag
+                IMAGE_LOCAL="${ACR_NAME}.local/${IMAGE_REPO}:${TAG}"
+                echo "Building image for ARM64 and loading locally as ${IMAGE_LOCAL}"
+                docker buildx build --platform linux/arm64 -t "${IMAGE_LOCAL}" --load .
+                docker images | grep "${IMAGE_REPO}" || true
+                # Builds for ARM64 platform and loads image into local Docker daemon
+
+# ===================================================
+# Stage 5: Trivy Image Scan (on locally built image)
+# ===================================================
+  - stage: trivy_image_scan
+    displayName: 'Trivy Image Scan'
+    dependsOn: docker_build       # Run after docker build stage
+    jobs:
+      - job: trivy_scan
+        displayName: 'Scan Docker Image Before Upload'
+        pool:
+          name: 'Pool-1'
+        steps:
+          - task: Bash@3
+            displayName: 'Install Trivy if missing'
+            inputs:
+              targetType: 'inline'
+              script: |
+                if ! command -v trivy >/dev/null 2>&1; then
+                  echo "Installing Trivy..."
+                  curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+                else
+                  echo "Trivy already installed"
+                fi
+
+          - task: Bash@3
+            displayName: 'Scan Docker image using Trivy'
+            inputs:
+              targetType: 'inline'
+              script: |
+                ACR_NAME=myacr500
+                IMAGE_REPO=dev
+                TAG=latest
+                IMAGE_LOCAL="${ACR_NAME}.local/${IMAGE_REPO}:${TAG}"
+                echo "Scanning image ${IMAGE_LOCAL} for HIGH/CRITICAL vulnerabilities..."
+                trivy image --exit-code 1 --severity HIGH,CRITICAL --format json --output image_vulns.json "${IMAGE_LOCAL}" || {
+                  echo "Trivy found vulnerabilities! Check image_vulns.json report"
+                  exit 1
+                }
+                echo "✅ Trivy scan passed. No HIGH/CRITICAL vulnerabilities found."
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish Trivy Scan Report'
+            inputs:
+              targetPath: 'image_vulns.json'
+              artifactName: 'trivy_image_scan_report'
+              # Publishes Trivy report as downloadable artifact in pipeline UI
+
+# ===================================================
+# Stage 6: Upload Image to Azure Container Registry (ACR)
+# ===================================================
+  - stage: upload_to_acr
+    displayName: 'Upload Docker Image to ACR'
+    dependsOn: trivy_image_scan    # Run only after successful scan
+    jobs:
+      - job: upload
+        displayName: 'Push image to ACR'
+        pool:
+          name: 'Pool-1'
+        steps:
+          - task: AzureCLI@2
+            displayName: 'Login to Azure ACR'
             inputs:
               azureSubscription: 'ARM_SVC'
-              mavenPomFile: 'pom.xml'
-              goals: 'deploy'
-              publishJUnitResults: true
-              testResultsFiles: '**/surefire-reports/TEST-*.xml'
-              javaHomeOption: 'JDKVersion'
-              mavenVersionOption: 'Default'
-              mavenAuthenticateFeed: false
-              effectivePomSkip: false
-              sonarQubeRunAnalysis: false
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                ACR_NAME=myacr500
+                export ACR_LOGIN_SERVER="${ACR_NAME}.azurecr.io"
+                echo "Logging into ACR: ${ACR_LOGIN_SERVER}"
+                az acr login --name $ACR_NAME
 
-#  - stage: Docker_Build
-#    displayName: 'Docker_Buildt'
-#    jobs:
-#      - job: Docker_Build
-#        displayName: 'Docker_Build'
-#        steps:
-#          - task: CmdLine@2
-#            inputs:
-#              script: 'mvn package'
-#          - task: Docker@2
-#            inputs:
-#              containerRegistry: 'ACR_Docker_SVC'
-#              repository: 'dev'
-#              command: 'build'
-#              Dockerfile: '**/Dockerfile'
-#              tags: 'latest'
-  - stage: Docker_Build
-    displayName: 'Docker Build (multi/arm)'
-    jobs:
-    - job: Docker_Build
-      displayName: 'Build and push ARM image to ACR'
-      pool:
-        name: 'Pool-1'   # your self-hosted agent pool
-      steps:
-        - task: Bash@3
-          displayName: 'Maven package'
-          inputs:
-            targetType: 'inline'
-            script: |
-              mvn -B package -DskipTests
+          - task: Bash@3
+            displayName: 'Tag and Push Image to ACR'
+            inputs:
+              targetType: 'inline'
+              script: |
+                ACR_NAME=myacr500
+                IMAGE_REPO=dev
+                TAG=latest
+                ACR_LOGIN_SERVER="${ACR_NAME}.azurecr.io"
+                IMAGE_LOCAL="${ACR_NAME}.local/${IMAGE_REPO}:${TAG}"
+                IMAGE_ACR="${ACR_LOGIN_SERVER}/${IMAGE_REPO}:${TAG}"
 
-        # Login to Azure & ACR (uses an Azure Resource Manager service connection)
-        - task: AzureCLI@2
-          displayName: 'Azure CLI: login & set ACR variables'
-          inputs:
-            azureSubscription: 'ARM_SVC'   # replace with your service connection name
-            scriptType: 'bash'
-            scriptLocation: 'inlineScript'
-            inlineScript: |
-              ACR_NAME=myacr500   # replace with your ACR name (no .azurecr.io)
-              export ACR_NAME
-              export ACR_LOGIN_SERVER="${ACR_NAME}.azurecr.io"
-              echo "##vso[task.setvariable variable=ACR_NAME]$ACR_NAME"
-              echo "##vso[task.setvariable variable=ACR_LOGIN_SERVER]$ACR_LOGIN_SERVER"
-              # Login to ACR
-              az acr login --name $ACR_NAME
+                echo "Tagging image ${IMAGE_LOCAL} -> ${IMAGE_ACR}"
+                docker tag "${IMAGE_LOCAL}" "${IMAGE_ACR}"
 
-        # Register QEMU / enable binfmt (requires privileged container run)
-        - task: Bash@3
-          displayName: 'Register QEMU for emulation (binfmt)'
-          inputs:
-            targetType: 'inline'
-            script: |
-              # this registers qemu handlers to allow building non-native platforms
-              docker run --rm --privileged tonistiigi/binfmt:latest --install all
-              # alternative (if you prefer):
-              # docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
+                echo "Pushing image to ACR..."
+                docker push "${IMAGE_ACR}"
 
-        # Create and bootstrap buildx builder
-        - task: Bash@3
-          displayName: 'Create and bootstrap builder'
-          inputs:
-            targetType: 'inline'
-            script: |
-              # create builder if not exists and use it
-              BUILDER_NAME=mybuilder
-              docker buildx inspect $BUILDER_NAME >/dev/null 2>&1 || docker buildx create --name $BUILDER_NAME --use
-              docker buildx use $BUILDER_NAME
-              docker buildx inspect --bootstrap
+                echo "✅ Image successfully pushed: ${IMAGE_ACR}"
 
-        # Build and push ARM64 (single-arch) image
-        - task: Bash@3
-          displayName: 'Buildx build and push ARM64 image to ACR'
-          inputs:
-            targetType: 'inline'
-            script: |
-              TAG=latest
-              IMAGE="${ACR_LOGIN_SERVER}/dev:${TAG}"
-              echo "Building and pushing $IMAGE for linux/arm64"
-              # Build & push directly using buildx (this uses QEMU emulation)
-              docker buildx build --platform linux/arm64 \
-                -f Dockerfile \
-                -t "$IMAGE" \
-                --push .
-
-              # OPTIONAL: to build multi-arch (amd64 + arm64) and push manifest:
-              # docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile -t "$IMAGE" --push .
-
-
-#  - stage: trivy_image_scan
-#    displayName: 'Trivy_Image_Scan'
-#    jobs:
-#      - job: trivy_image_scan
-#        displayName: 'Trivy_Image_Scans'
-#        steps:
-#        - task: CmdLine@2
-#          inputs:
-#            script: 'trivy image --severity HIGH,CRITICAL --format json --output imagevulnerabilities.json myacr500.azurecr.io/dev:latest'
-
-#  - stage: Docker_Publish
-#    displayName: 'Docker_Publish'
-#    jobs:
-#      - job: Docker_Publish
-#        displayName: 'Docker_Publish'
-#        steps:
-#          - task: Docker@2
-#            inputs:
-#              containerRegistry: 'ACR_Docker_SVC'
-#              repository: 'dev'
-#              command: 'push'
-#              tags: 'latest'
 
   - stage: Deploy_To_AKS
     displayName: 'Deploy_To_AKS'
